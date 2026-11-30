@@ -3,7 +3,7 @@ name: Patch Build
 on:
   push:
     branches: [ main ]
-    paths: [ "patches/**" ]
+    paths: [ "patches/**", "patch.zip" ]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +50,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           xargs -a /tmp/patched_files.txt git add --
           git add -A -- patches
+          git rm -q --cached --ignore-unmatch patch.zip
           git commit -m "Apply patch (build passed)"
           git pull --rebase
           git push
