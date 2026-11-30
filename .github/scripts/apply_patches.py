@@ -16,8 +16,11 @@ def set_output(key, value):
 
 
 zips = sorted(PATCH_DIR.glob("*.zip")) if PATCH_DIR.is_dir() else []
+root_zip = ROOT / "patch.zip"
+if root_zip.is_file():
+    zips.append(root_zip)
 if not zips:
-    print("No patch zip found in patches/")
+    print("No patch zip found in patches/ or root")
     set_output("applied", "false")
     sys.exit(0)
 
