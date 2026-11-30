@@ -71,8 +71,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetLock = { pkg, duration ->
                         locks.setLock(pkg, duration * 60_000L)
-                    },
-                    onUnlock = { pkg -> locks.unlock(pkg) }
+                    }
                 )
             }
         }
@@ -96,8 +95,7 @@ private fun RockHome(
     usageAccessGranted: Boolean,
     onOpenUsageSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onSetLock: (String, Long) -> Unit,
-    onUnlock: (String) -> Unit
+    onSetLock: (String, Long) -> Unit
 ) {
     val locked = remember(initiallyLocked) { mutableStateListOf<String>().apply { addAll(initiallyLocked) } }
     var durationMinutes by remember { mutableStateOf("60") }
