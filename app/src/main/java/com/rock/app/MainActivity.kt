@@ -196,7 +196,7 @@ private fun RockHome(
                                     locked.remove(app.packageName)
                                 }
                             },
-                            enabled = !isLocked || true
+                            enabled = true
                         )
                     }
                 }
