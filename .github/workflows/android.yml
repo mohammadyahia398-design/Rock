@@ -3,6 +3,7 @@ name: Android CI
 on:
   push:
     branches: [ main, "feature/**" ]
+    paths-ignore: [ "patches/**" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
