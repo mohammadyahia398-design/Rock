@@ -1,47 +1,44 @@
 package com.rock.app.core
 
-import android.content.Context
-
 /**
- * Persistent local policy store. All times are epoch milliseconds.
- * A lock remains active until its absolute expiry time.
+ * Persistent lock policy. Expiry values are in [TrustedClock] time,
+ * so changing the system clock does not end a lock.
  */
-class LockStore(context: Context) {
-    private val prefs = context.getSharedPreferences("rock_lock_policy", Context.MODE_PRIVATE)
-
-    fun setLock(packageName: String, durationMillis: Long, now: Long = System.currentTimeMillis()) {
+class LockStore(
+    private val store: KeyValueStore,
+    private val clock: TrustedClock
+) {
+    fun setLock(packageName: String, durationMillis: Long) {
         require(packageName.isNotBlank())
         require(durationMillis > 0L)
-        prefs.edit().putLong(key(packageName), now + durationMillis).apply()
-    }
-
-    fun setLockUntil(packageName: String, expiresAtMillis: Long) {
-        require(packageName.isNotBlank())
-        prefs.edit().putLong(key(packageName), expiresAtMillis).apply()
+        store.write(puts = mapOf(key(packageName) to clock.now() + durationMillis))
     }
 
     fun unlock(packageName: String) {
-        prefs.edit().remove(key(packageName)).apply()
+        store.write(removes = setOf(key(packageName)))
     }
 
-    fun isLocked(packageName: String, now: Long = System.currentTimeMillis()): Boolean {
-        val expiry = prefs.getLong(key(packageName), 0L)
-        if (expiry <= now) {
-            if (expiry != 0L) unlock(packageName)
-            return false
+    fun remainingMillis(packageName: String): Long {
+        val expiry = store.getLong(key(packageName), 0L)
+        if (expiry == 0L) return 0L
+        val remaining = expiry - clock.now()
+        if (remaining <= 0L) {
+            unlock(packageName)
+            return 0L
         }
-        return true
+        return remaining
     }
 
-    fun expiry(packageName: String): Long? =
-        prefs.getLong(key(packageName), 0L).takeIf { it > 0L }
+    fun isLocked(packageName: String): Boolean = remainingMillis(packageName) > 0L
 
-    fun lockedPackages(now: Long = System.currentTimeMillis()): Set<String> =
-        prefs.all.mapNotNull { (key, value) ->
-            if (key.startsWith(PREFIX) && value is Long && value > now) {
-                key.removePrefix(PREFIX)
-            } else null
-        }.toSet()
+    fun lockedPackages(): Set<String> {
+        val now = clock.now()
+        return store.allLongs()
+            .filter { (k, v) -> k.startsWith(PREFIX) && v > now }
+            .keys
+            .map { it.removePrefix(PREFIX) }
+            .toSet()
+    }
 
     private fun key(packageName: String) = PREFIX + packageName
 

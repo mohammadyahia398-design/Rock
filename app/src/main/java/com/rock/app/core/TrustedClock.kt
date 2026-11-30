@@ -1,0 +1,88 @@
+package com.rock.app.core
+
+/**
+ * Tamper-resistant clock.
+ *
+ * Within one boot it advances only with elapsedRealtime, so changing the
+ * system clock has no effect. After a reboot it credits the off-time measured
+ * by the wall clock, clamped to [uptime, uptime + offCredit], so moving the
+ * clock forward while the phone is off gains at most [offCreditMillis].
+ */
+class TrustedClock(
+    private val store: KeyValueStore,
+    private val time: TimeSource,
+    private val offCreditMillis: Long = DEFAULT_OFF_CREDIT_MILLIS,
+    private val checkpointEveryMillis: Long = DEFAULT_CHECKPOINT_MILLIS
+) {
+    @Synchronized
+    fun now(): Long {
+        val el = time.elapsedRealtime()
+        val wall = time.wallClock()
+        val boot = time.bootCount().toLong()
+        val anchorEl = store.getLong(K_ANCHOR_EL, -1L)
+
+        if (anchorEl < 0L) {
+            reanchor(wall, el, boot, wall)
+            return wall
+        }
+
+        val anchorBoot = store.getLong(K_ANCHOR_BOOT, -1L)
+        val base = store.getLong(K_BASE, 0L)
+        val sameBoot = boot == anchorBoot && el >= anchorEl
+
+        if (sameBoot) {
+            val t = base + (el - anchorEl)
+            if (el - store.getLong(K_CP_EL, anchorEl) >= checkpointEveryMillis) {
+                writeCheckpoint(t, wall, el, sync = false)
+            }
+            return t
+        }
+
+        // Reboot detected.
+        val lastTrusted = store.getLong(K_CP_TRUSTED, base)
+        val lastWall = store.getLong(K_CP_WALL, wall)
+        val gap = (wall - lastWall).coerceIn(el, el + offCreditMillis)
+        val t = lastTrusted + gap
+        reanchor(t, el, boot, wall)
+        return t
+    }
+
+    /** Force-saves the current wall/trusted pair (call on time change, shutdown, boot). */
+    @Synchronized
+    fun checkpoint() {
+        val t = now()
+        writeCheckpoint(t, time.wallClock(), time.elapsedRealtime(), sync = true)
+    }
+
+    private fun reanchor(trusted: Long, el: Long, boot: Long, wall: Long) {
+        store.write(
+            puts = mapOf(
+                K_BASE to trusted,
+                K_ANCHOR_EL to el,
+                K_ANCHOR_BOOT to boot,
+                K_CP_TRUSTED to trusted,
+                K_CP_WALL to wall,
+                K_CP_EL to el
+            ),
+            sync = true
+        )
+    }
+
+    private fun writeCheckpoint(trusted: Long, wall: Long, el: Long, sync: Boolean) {
+        store.write(
+            puts = mapOf(K_CP_TRUSTED to trusted, K_CP_WALL to wall, K_CP_EL to el),
+            sync = sync
+        )
+    }
+
+    companion object {
+        const val DEFAULT_OFF_CREDIT_MILLIS = 12 * 60 * 60 * 1000L
+        const val DEFAULT_CHECKPOINT_MILLIS = 60 * 1000L
+        private const val K_BASE = "base"
+        private const val K_ANCHOR_EL = "anchor_elapsed"
+        private const val K_ANCHOR_BOOT = "anchor_boot"
+        private const val K_CP_TRUSTED = "cp_trusted"
+        private const val K_CP_WALL = "cp_wall"
+        private const val K_CP_EL = "cp_elapsed"
+    }
+}

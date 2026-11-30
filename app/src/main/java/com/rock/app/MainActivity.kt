@@ -1,12 +1,14 @@
 package com.rock.app
 
-import android.app.AppOpsManager
-import android.content.Context
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,18 +36,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.rock.app.core.AppCatalog
 import com.rock.app.core.InstalledApp
 import com.rock.app.core.LockStore
+import com.rock.app.core.Rock
+import com.rock.app.guard.GuardController
 
 class MainActivity : ComponentActivity() {
     private lateinit var catalog: AppCatalog
     private lateinit var locks: LockStore
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         catalog = AppCatalog(this)
-        locks = LockStore(this)
+        locks = Rock.locks(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        GuardController.sync(this)
         render()
     }
 
@@ -62,28 +76,16 @@ class MainActivity : ComponentActivity() {
                 RockHome(
                     apps = apps,
                     initiallyLocked = activeLocks,
-                    usageAccessGranted = hasUsageAccess(),
-                    onOpenUsageSettings = {
-                        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    },
                     onOpenAccessibilitySettings = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     onSetLock = { pkg, duration ->
                         locks.setLock(pkg, duration * 60_000L)
+                        GuardController.sync(this)
                     }
                 )
             }
         }
-    }
-
-    private fun hasUsageAccess(): Boolean {
-        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        return appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            android.os.Process.myUid(),
-            packageName
-        ) == AppOpsManager.MODE_ALLOWED
     }
 }
 
@@ -92,8 +94,6 @@ class MainActivity : ComponentActivity() {
 private fun RockHome(
     apps: List<InstalledApp>,
     initiallyLocked: Set<String>,
-    usageAccessGranted: Boolean,
-    onOpenUsageSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onSetLock: (String, Long) -> Unit
 ) {
@@ -154,8 +154,6 @@ private fun RockHome(
                     Column(Modifier.padding(16.dp)) {
                         Text("Permissions", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
-                        Text(if (usageAccessGranted) "Usage access: granted" else "Usage access: not required for the accessibility guard, but useful for diagnostics.")
-                        Button(onClick = onOpenUsageSettings) { Text("Usage access settings") }
                         Button(onClick = onOpenAccessibilitySettings) { Text("Enable Rock accessibility service") }
                         Text(
                             "Rock must be enabled in Accessibility settings to detect blocked apps.",
@@ -198,7 +196,7 @@ private fun RockHome(
             }
             item {
                 Text(
-                    "Emergency access: 5 minutes, with one new grant every 15 minutes. The emergency timer is shared across all locked apps.",
+                    "Emergency access: 5 minutes, with one new grant every 15 minutes. Each grant opens only the app you chose, and is used only if the app opens.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
