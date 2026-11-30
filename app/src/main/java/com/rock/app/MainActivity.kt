@@ -188,15 +188,12 @@ private fun RockHome(
                         Switch(
                             checked = isLocked,
                             onCheckedChange = { checked ->
-                                if (checked && duration != null) {
+                                if (checked && duration != null && !isLocked) {
                                     onSetLock(app.packageName, duration)
                                     if (app.packageName !in locked) locked.add(app.packageName)
-                                } else if (!checked) {
-                                    onUnlock(app.packageName)
-                                    locked.remove(app.packageName)
                                 }
                             },
-                            enabled = true
+                            enabled = !isLocked
                         )
                     }
                 }
