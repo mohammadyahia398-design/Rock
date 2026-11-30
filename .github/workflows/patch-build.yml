@@ -1,0 +1,61 @@
+name: Patch Build
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ "patches/**" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: patch-build
+  cancel-in-progress: false
+
+jobs:
+  patch-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Apply patches
+        id: apply
+        run: python3 .github/scripts/apply_patches.py
+      - name: Build debug APK
+        id: build
+        shell: bash
+        run: gradle :app:assembleDebug --stacktrace 2>&1 | tee /tmp/build.log
+      - name: Run unit tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: gradle :app:testDebugUnitTest 2>&1 | tee /tmp/test.log
+      - name: Build summary
+        if: always()
+        run: python3 .github/scripts/build_summary.py /tmp/build.log /tmp/test.log
+      - name: Commit patch
+        if: steps.apply.outputs.applied == 'true' && steps.build.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          xargs -a /tmp/patched_files.txt git add --
+          git add -A -- patches
+          git commit -m "Apply patch (build passed)"
+          git pull --rebase
+          git push
+      - name: Upload APK
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rock-patched-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
