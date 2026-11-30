@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Rock</string>
+    <string name="rock_accessibility_description">Detects when a selected locked app is opened so Rock can show its lock screen.</string>
+</resources>
