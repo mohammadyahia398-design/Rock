@@ -87,6 +87,7 @@ import com.rock.app.guard.GuardController
 import com.rock.app.guard.PermissionHelper
 import com.rock.app.ui.HoldToConfirmButton
 import com.rock.app.ui.InkSwitch
+import com.rock.app.ui.LockMeta
 import com.rock.app.ui.RockTheme
 import kotlinx.coroutines.delay
 
@@ -121,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     remainingOf = { pkg -> locks.remainingMillis(pkg) },
                     onSetLock = { pkg, minutes ->
                         locks.setLock(pkg, minutes * 60_000L)
+                        LockMeta.saveTotal(this@MainActivity, pkg, minutes * 60_000L)
                         GuardController.sync(this@MainActivity)
                     }
                 )
