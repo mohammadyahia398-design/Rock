@@ -65,6 +65,8 @@ class LockScreenActivity : ComponentActivity() {
                 val remainingMs = remember(tick, pkg) { locks.remainingMillis(pkg) }
                 val remaining = remainingMs / 1000L
                 val cooldown = remember(tick) { emergency.cooldownRemainingMillis() / 1000L }
+                val usesLeft = remember(tick) { emergency.usesLeft() }
+                val limitWait = remember(tick) { emergency.limitResetRemainingMillis() / 1000L }
                 val appName = remember(pkg) { labelFor(pkg) }
                 val totalMs = remember(pkg) { LockMeta.total(this@LockScreenActivity, pkg) }
                 val fraction = when {
@@ -123,17 +125,22 @@ class LockScreenActivity : ComponentActivity() {
                         Spacer(Modifier.height(32.dp))
                         if (remaining > 0) {
                             HoldToConfirmButton(
-                                label = if (cooldown > 0) {
-                                    "Emergency available in ${formatTime(cooldown)}"
-                                } else {
-                                    "Hold for emergency access · 5 min"
+                                label = when {
+                                    usesLeft == 0 ->
+                                        "No emergency access left today · back in ${formatTime(limitWait)}"
+                                    cooldown > 0 -> "Emergency available in ${formatTime(cooldown)}"
+                                    else -> "Hold for emergency access · 5 min ($usesLeft left today)"
                                 },
-                                enabled = pkg.isNotBlank() && cooldown == 0L,
+                                enabled = pkg.isNotBlank() && cooldown == 0L && usesLeft > 0,
                                 onConfirmed = {
                                     when {
                                         pkg.isBlank() -> message = "Unknown app."
                                         !emergency.start(pkg) ->
-                                            message = "Emergency access is cooling down: ${formatTime(cooldown)} left."
+                                            message = if (emergency.usesLeft() == 0) {
+                                                "No emergency access left in the last 24 hours."
+                                            } else {
+                                                "Emergency access is cooling down: ${formatTime(cooldown)} left."
+                                            }
                                         !catalog.launch(pkg) -> {
                                             emergency.cancel(pkg)
                                             message = "Could not open this app. Emergency time was not used."

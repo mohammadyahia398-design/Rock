@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.rock.app.core.AppCatalog
+import com.rock.app.core.EmergencyAccess
 import com.rock.app.core.InstalledApp
 import com.rock.app.core.LockStore
 import com.rock.app.core.Rock
@@ -90,12 +91,16 @@ import com.rock.app.ui.InkSwitch
 import com.rock.app.ui.LockMeta
 import com.rock.app.ui.RockTheme
 import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private lateinit var catalog: AppCatalog
     private lateinit var locks: LockStore
     private var apps by mutableStateOf<List<InstalledApp>>(emptyList())
     private var permissions by mutableStateOf<List<PermissionItem>>(emptyList())
+    private var emergencyRows by mutableStateOf<List<EmergencyRow>>(emptyList())
+    private var emergencyLeft by mutableStateOf(EmergencyAccess.DAILY_LIMIT)
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             if (::catalog.isInitialized) refresh()
@@ -119,6 +124,8 @@ class MainActivity : ComponentActivity() {
                 RockHome(
                     apps = apps,
                     permissions = permissions,
+                    emergencyLeft = emergencyLeft,
+                    emergencyRows = emergencyRows,
                     remainingOf = { pkg -> locks.remainingMillis(pkg) },
                     onSetLock = { pkg, minutes ->
                         locks.setLock(pkg, minutes * 60_000L)
@@ -138,7 +145,18 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         apps = catalog.launchableApps()
         permissions = buildPermissions()
+        val emergency = Rock.emergency(this)
+        emergencyLeft = emergency.usesLeft()
+        val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        emergencyRows = emergency.history(5).map {
+            EmergencyRow(labelFor(it.packageName), format.format(Date(it.timeMillis)))
+        }
     }
+
+    @Suppress("DEPRECATION")
+    private fun labelFor(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
 
     private fun buildPermissions(): List<PermissionItem> {
         val autoLaunchDone = PermissionHelper.autoLaunchConfirmed(this)
@@ -180,6 +198,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal data class EmergencyRow(val appName: String, val whenText: String)
+
 internal data class PermissionItem(
     val title: String,
     val hint: String,
@@ -219,6 +239,8 @@ private fun formatRemaining(millis: Long): String =
 private fun RockHome(
     apps: List<InstalledApp>,
     permissions: List<PermissionItem>,
+    emergencyLeft: Int,
+    emergencyRows: List<EmergencyRow>,
     remainingOf: (String) -> Long,
     onSetLock: (String, Long) -> Unit
 ) {
@@ -451,12 +473,41 @@ private fun RockHome(
                     }
                 }
             }
-            item(key = "emergency-note") {
-                Text(
-                    "Emergency access: 5 minutes, with one new grant every 15 minutes. Each grant opens only the app you chose, and is used only if the app opens.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            item(key = "emergency") {
+                SurfaceCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Emergency access", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "$emergencyLeft of ${EmergencyAccess.DAILY_LIMIT} left in the last 24 hours. Each grant lasts 5 minutes, with 15 minutes between grants, opens only the app you chose, and is used only if the app opens.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (emergencyRows.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Recent uses", style = MaterialTheme.typography.titleSmall)
+                            emergencyRows.forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        row.appName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        row.whenText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
