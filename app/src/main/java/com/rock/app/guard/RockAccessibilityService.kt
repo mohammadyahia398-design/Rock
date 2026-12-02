@@ -34,6 +34,7 @@ class RockAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        running = true
         locks = Rock.locks(this)
         emergency = Rock.emergency(this)
         Rock.clock(this).checkpoint()
@@ -148,7 +149,13 @@ class RockAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        running = false
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        running = false
         handler.removeCallbacksAndMessages(null)
         if (shutdownRegistered) {
             runCatching { unregisterReceiver(shutdownReceiver) }
@@ -158,6 +165,11 @@ class RockAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /** True while the system has this service bound. */
+        @Volatile
+        var running: Boolean = false
+            private set
+
         private const val PROMPT_THROTTLE_MILLIS = 1200L
         private const val SCAN_THROTTLE_MILLIS = 600L
         private const val MAX_SCAN_NODES = 400

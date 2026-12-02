@@ -1,7 +1,6 @@
 package com.rock.app.guard
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -12,7 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.rock.app.MainActivity
@@ -28,7 +27,8 @@ class GuardService : Service() {
     private val shutdownReceiver = ClockReceiver()
     private var shutdownRegistered = false
     private var lastCount = -1
-    private var alertShown = false
+    private var lastHealth: AccessibilityStatus.Health? = null
+    private var missingSince = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,14 +44,14 @@ class GuardService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureChannels()
+        GuardAlerts.ensureChannels(this)
         val count = Rock.locks(this).lockedPackages().size
         try {
             val n = buildNotification(count)
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(GuardAlerts.GUARD_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
-                startForeground(NOTIFICATION_ID, n)
+                startForeground(GuardAlerts.GUARD_ID, n)
             }
             lastCount = count
         } catch (e: Exception) {
@@ -68,43 +68,37 @@ class GuardService : Service() {
         val packages = locks.lockedPackages()
         val nm = getSystemService(NotificationManager::class.java)
         if (packages.isEmpty()) {
-            nm.cancel(ALERT_ID)
+            GuardAlerts.clear(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return false
         }
         if (packages.size != lastCount) {
             lastCount = packages.size
-            nm.notify(NOTIFICATION_ID, buildNotification(packages.size))
+            nm.notify(GuardAlerts.GUARD_ID, buildNotification(packages.size))
         }
-        watchAccessibility(nm)
+        watchAccessibility()
         val nextMillis = packages.minOf { locks.remainingMillis(it) }.coerceAtLeast(0L)
         handler.postDelayed({ refresh() }, minOf(nextMillis + 500L, WATCHDOG_MILLIS))
         return true
     }
 
-    private fun watchAccessibility(nm: NotificationManager) {
-        val enabled = AccessibilityStatus.isEnabled(this)
-        if (!enabled && !alertShown) {
-            nm.notify(ALERT_ID, buildAlert())
-            alertShown = true
-        } else if (enabled && alertShown) {
-            nm.cancel(ALERT_ID)
-            alertShown = false
+    private fun watchAccessibility() {
+        val health = AccessibilityStatus.health(this)
+        val now = SystemClock.elapsedRealtime()
+        if (health == AccessibilityStatus.Health.OK) missingSince = 0L
+        else if (missingSince == 0L) missingSince = now
+        val show = when (health) {
+            AccessibilityStatus.Health.OK -> false
+            AccessibilityStatus.Health.OFF -> true
+            AccessibilityStatus.Health.STOPPED -> now - missingSince >= STOPPED_GRACE_MILLIS
         }
-    }
-
-    private fun ensureChannels() {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Rock guard", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
-        if (nm.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(ALERT_CHANNEL_ID, "Rock alerts", NotificationManager.IMPORTANCE_HIGH)
-            )
+        if (show && lastHealth != health) {
+            GuardAlerts.show(this, health)
+            lastHealth = health
+        } else if (health == AccessibilityStatus.Health.OK && lastHealth != null) {
+            GuardAlerts.clear(this)
+            lastHealth = null
         }
     }
 
@@ -113,29 +107,12 @@ class GuardService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, GuardAlerts.GUARD_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Rock is guarding")
             .setContentText("$count app(s) locked")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
-            .build()
-    }
-
-    private fun buildAlert(): Notification {
-        val open = PendingIntent.getActivity(
-            this, 1,
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        return NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("Rock is switched off")
-            .setContentText("Turn the accessibility service back on, or your locks will not work.")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setOngoing(true)
             .setContentIntent(open)
             .build()
     }
@@ -150,10 +127,7 @@ class GuardService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "rock_guard"
-        private const val ALERT_CHANNEL_ID = "rock_alert"
-        private const val NOTIFICATION_ID = 1001
-        private const val ALERT_ID = 1002
         private const val WATCHDOG_MILLIS = 3_000L
+        private const val STOPPED_GRACE_MILLIS = 20_000L
     }
 }

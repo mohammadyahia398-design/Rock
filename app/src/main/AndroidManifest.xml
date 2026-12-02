@@ -50,6 +50,10 @@
                 android:value="self_control_app_lock_guard" />
         </service>
         <service
+            android:name=".guard.GuardJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".guard.RockAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"
