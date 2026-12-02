@@ -125,47 +125,64 @@ jobs:
               except Exception:
                   return ''
           log = rd('build.log')
+          lines = log.splitlines()
           changes = rd('changes.txt').strip()
           errs = []
-          for l in log.splitlines():
-              m = re.match(r'e: (?:file://)?(\S+?):(\d+):(\d+)\s+(.*)', l)
+          for l in lines:
+              m = re.match(r'e: (?:file://)?(\S+?):(\d+):(\d+):?\s+(.*)', l)
               if not m:
-                  m = re.match(r'e: (?:file://)?(\S+?): \((\d+), (\d+)\): (.*)', l)
+                  m = re.match(r'e: (?:file://)?(\S+?):\s*\((\d+), (\d+)\):?\s*(.*)', l)
               if m:
                   p, ln, col, msg = m.groups()
-                  errs.append((p.replace(root, ''), ln, col, msg.strip()))
-          errs = list(dict.fromkeys(errs))
-          warns = sum(1 for l in log.splitlines() if l.startswith('w: '))
-          out = []
-          b = os.environ.get('BUILD', '')
-          if b == 'success':
-              out.append('## ✅ Build succeeded')
-          else:
-              out.append('## ❌ Build failed')
-              if errs:
-                  out.append('### Kotlin errors (copy)')
-                  out.append('```')
-                  out += [f'{p}:{ln}:{c} {m}' for p, ln, c, m in errs[:60]]
-                  out.append('```')
-                  for p, ln, c, m in errs[:40]:
-                      print(f'::error file={p},line={ln},col={c}::{m}')
-              m = re.search(r'\* What went wrong:.*?(?=\n\* Try:|\Z)', log, re.S)
+                  errs.append(f'{p.replace(root, "")}:{ln}:{col}  {msg.strip()}')
+                  continue
+              m = re.match(r'(?:file://)?(\S+?\.(?:java|xml)):(\d+):?\s*(?:\d+:)?\s*(?:AAPT: )?error:?\s*(.*)', l)
               if m:
-                  out.append('### Gradle')
+                  p, ln, msg = m.groups()
+                  errs.append(f'{p.replace(root, "")}:{ln}  {msg.strip()}')
+          errs = list(dict.fromkeys(errs))
+          warns = sum(1 for l in lines if l.startswith('w: '))
+          b = os.environ.get('BUILD', '')
+          out = []
+          if b == 'success':
+              out.append('# ✅ Build succeeded')
+          else:
+              out.append('# ❌ Build failed')
+              out.append(f'## Errors ({len(errs)})')
+              if errs:
                   out.append('```')
-                  out.append(m.group(0)[:1500])
+                  out += errs[:80]
                   out.append('```')
-              if not errs and not m:
+                  for e in errs[:40]:
+                      m = re.match(r'(\S+?):(\d+)(?::(\d+))?\s+(.*)', e)
+                      if m:
+                          print(f'::error file={m.group(1)},line={m.group(2)}::{m.group(4)}')
+              else:
+                  out.append('No Kotlin/Java errors found; see Gradle message below.')
+              wrong = re.search(r'\* What went wrong:.*?(?=\n\* Try:|\Z)', log, re.S)
+              if wrong:
+                  out.append('## Gradle message')
                   out.append('```')
-                  out += log.splitlines()[-40:]
+                  out.append(wrong.group(0)[:2000])
                   out.append('```')
+              failed = [l for l in lines if 'FAILED' in l][:5]
+              if failed:
+                  out.append('## Failed tasks')
+                  out.append('```')
+                  out += failed
+                  out.append('```')
+              out.append('<details><summary>Last 50 log lines</summary>\n')
+              out.append('```')
+              out += lines[-50:]
+              out.append('```')
+              out.append('</details>')
           for k, n in (('TESTS', 'Tests'), ('LINT', 'Lint')):
               v = os.environ.get(k, '')
               if v and v != 'skipped':
                   out.append(f'- {n}: {v}')
           out.append(f'- Warnings: {warns}')
           if changes:
-              out.append('### Changes')
+              out.append('## Changes')
               out.append('```')
               out.append(changes)
               out.append('```')
