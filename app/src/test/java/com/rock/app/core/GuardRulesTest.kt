@@ -28,4 +28,15 @@ class GuardRulesTest {
         assertTrue("com.android.settings" in GuardRules.GUARDED_PACKAGES)
         assertFalse("com.whatsapp" in GuardRules.GUARDED_PACKAGES)
     }
+
+    @Test fun oemSystemManagerIsGuarded() {
+        assertTrue(GuardRules.isGuarded("com.hihonor.systemmanager"))
+        assertTrue(GuardRules.isGuarded("com.hihonor.android.packageinstaller"))
+        assertTrue(GuardRules.isGuarded("com.android.settings"))
+    }
+
+    @Test fun ordinaryAppsAreNotGuarded() {
+        assertFalse(GuardRules.isGuarded("com.whatsapp"))
+        assertFalse(GuardRules.isGuarded("com.hihonor.camera"))
+    }
 }

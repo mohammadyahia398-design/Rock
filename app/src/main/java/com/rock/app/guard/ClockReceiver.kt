@@ -18,7 +18,7 @@ class ClockReceiver : BroadcastReceiver() {
                 Rock.clock(context).checkpoint()
                 GuardController.sync(context)
             }
-            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIME_CHANGED -> Rock.clock(context).recordClockChange()
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_SHUTDOWN -> Rock.clock(context).checkpoint()
         }

@@ -61,7 +61,7 @@ class RockAccessibilityService : AccessibilityService() {
 
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // Only used to catch in-page navigation inside system settings screens.
-            if (packageName in GuardRules.GUARDED_PACKAGES) {
+            if (GuardRules.isGuarded(packageName)) {
                 val nowEl = SystemClock.elapsedRealtime()
                 if (nowEl - lastScanAt >= SCAN_THROTTLE_MILLIS && locks.lockedPackages().isNotEmpty()) {
                     lastScanAt = nowEl
@@ -73,7 +73,7 @@ class RockAccessibilityService : AccessibilityService() {
 
         lastForegroundPackage = packageName
 
-        if (packageName in GuardRules.GUARDED_PACKAGES && locks.lockedPackages().isNotEmpty()) {
+        if (GuardRules.isGuarded(packageName) && locks.lockedPackages().isNotEmpty()) {
             lastScanAt = SystemClock.elapsedRealtime()
             inspectGuardedScreen(packageName, 0)
         }

@@ -59,4 +59,35 @@ class TrustedClockTest {
         time.reboot(offMs = MIN, uptimeMs = 5_000L)
         assertEquals(t0 + MIN + 5_000L, clock.now())
     }
+
+    @Test fun manualClockChangeIsCounted() {
+        clock.now()
+        time.wall += 7 * 24 * HOUR
+        clock.recordClockChange()
+        assertEquals(1, clock.tamperCount())
+    }
+
+    @Test fun backwardClockChangeIsCounted() {
+        clock.now()
+        time.advance(MIN)
+        time.wall -= 3 * HOUR
+        clock.recordClockChange()
+        assertEquals(1, clock.tamperCount())
+    }
+
+    @Test fun smallAutoSyncIsNotCounted() {
+        clock.now()
+        time.advance(10 * MIN)
+        time.wall += 20_000L
+        clock.recordClockChange()
+        assertEquals(0, clock.tamperCount())
+    }
+
+    @Test fun recordClockChangeDoesNotGiveExtraTime() {
+        val t0 = clock.now()
+        time.wall += 5 * HOUR
+        clock.recordClockChange()
+        time.advance(MIN)
+        assertEquals(t0 + MIN, clock.now())
+    }
 }
