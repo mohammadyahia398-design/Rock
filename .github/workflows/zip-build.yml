@@ -35,13 +35,17 @@ jobs:
           fetch-depth: 0
 
       - name: Backup tag
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
           z=(./*.zip)
           if [ ${#z[@]} -gt 0 ]; then
             t="backup-$(date -u +%Y%m%d-%H%M%S)"
-            git tag "$t"
-            git push origin "$t"
+            gh api "repos/${{ github.repository }}/git/refs" \
+              -f ref="refs/tags/$t" -f sha="${{ github.sha }}" \
+              || echo "backup tag skipped"
           fi
 
       - uses: actions/setup-java@v4
