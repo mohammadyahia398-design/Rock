@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.*
@@ -41,7 +42,9 @@ import com.rock.app.core.AppCatalog
 import com.rock.app.core.InstalledApp
 import com.rock.app.core.LockStore
 import com.rock.app.core.Rock
+import com.rock.app.guard.AccessibilityStatus
 import com.rock.app.guard.GuardController
+import com.rock.app.guard.PermissionHelper
 
 class MainActivity : ComponentActivity() {
     private lateinit var catalog: AppCatalog
@@ -71,14 +74,48 @@ class MainActivity : ComponentActivity() {
     private fun render() {
         val apps = catalog.launchableApps()
         val activeLocks = locks.lockedPackages()
+        val autoLaunchDone = PermissionHelper.autoLaunchConfirmed(this)
+        val permissions = listOf(
+            PermissionItem(
+                title = "Accessibility service",
+                hint = "Detects when a locked app opens. Settings > Accessibility > Installed apps > Rock.",
+                granted = AccessibilityStatus.isEnabled(this),
+                action = "Open settings",
+                onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            ),
+            PermissionItem(
+                title = "Notifications",
+                hint = "Needed for the persistent guard notification and the urgent alert.",
+                granted = PermissionHelper.notificationsEnabled(this),
+                action = "Open settings",
+                onClick = { PermissionHelper.openNotificationSettings(this) }
+            ),
+            PermissionItem(
+                title = "Battery: unrestricted",
+                hint = "Choose Allow. On HONOR also: Settings > Battery > App launch > Rock > Manage manually, then enable all three switches.",
+                granted = PermissionHelper.batteryUnrestricted(this),
+                action = "Allow",
+                onClick = { PermissionHelper.openBatterySettings(this) }
+            ),
+            PermissionItem(
+                title = "Auto-launch",
+                hint = "Lets Rock start after a restart. Android cannot verify this, so confirm it yourself.",
+                granted = autoLaunchDone,
+                action = "Open settings",
+                onClick = { PermissionHelper.openAutoLaunchSettings(this) },
+                secondaryLabel = if (autoLaunchDone) "Unmark" else "I did this",
+                onSecondary = {
+                    PermissionHelper.setAutoLaunchConfirmed(this, !autoLaunchDone)
+                    render()
+                }
+            )
+        )
         setContent {
             MaterialTheme {
                 RockHome(
                     apps = apps,
                     initiallyLocked = activeLocks,
-                    onOpenAccessibilitySettings = {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    },
+                    permissions = permissions,
                     onSetLock = { pkg, duration ->
                         locks.setLock(pkg, duration * 60_000L)
                         GuardController.sync(this)
@@ -89,12 +126,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class PermissionItem(
+    val title: String,
+    val hint: String,
+    val granted: Boolean,
+    val action: String,
+    val onClick: () -> Unit,
+    val secondaryLabel: String? = null,
+    val onSecondary: () -> Unit = {}
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RockHome(
     apps: List<InstalledApp>,
     initiallyLocked: Set<String>,
-    onOpenAccessibilitySettings: () -> Unit,
+    permissions: List<PermissionItem>,
     onSetLock: (String, Long) -> Unit
 ) {
     val locked = remember(initiallyLocked) { mutableStateListOf<String>().apply { addAll(initiallyLocked) } }
@@ -153,12 +200,34 @@ private fun RockHome(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Permissions", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = onOpenAccessibilitySettings) { Text("Enable Rock accessibility service") }
                         Text(
-                            "Rock must be enabled in Accessibility settings to detect blocked apps.",
+                            "Rock needs all four to keep working after a restart.",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        permissions.forEach { p ->
+                            Spacer(Modifier.height(14.dp))
+                            Text(p.title, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (p.granted) "Ready" else "Needs attention",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (p.granted) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                p.hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(onClick = p.onClick) { Text(p.action) }
+                                if (p.secondaryLabel != null) {
+                                    TextButton(onClick = p.onSecondary) { Text(p.secondaryLabel) }
+                                }
+                            }
+                        }
                     }
                 }
             }
